@@ -95,6 +95,51 @@ def rental(key, delta=0, vacancy=VACANCY, total=None):
                 extra_yield=net / extra, max_loan=net / LOAN_RATE)
 
 
+# ── 단계 증축(1층 먼저 → 2·3층 증축) ─────────────────────
+FLOOR = 95              # 층당 면적(㎡). 마당 주차 4대를 남기는 크기(추정)
+EARLY_PREMIUM = 1.10    # 1층 단계: 3층 하중 기초·기둥, 지붕을 장래 바닥으로
+ADD_PREMIUM = 1.10      # 증축 단계: 비계·양중·이음·거주 중 시공 할증
+TIE_IN = 1500           # 기존 지붕 방수 철거, 철근·설비 이음
+ESCALATION = 0.06       # 연간 공사비 상승률(2026년 8월 지수 상승률)
+
+
+def phased(years=0):
+    """1단계: 1층 주인세대. 2단계: 2·3층 임대 4가구(years년 뒤)."""
+    py1, py2 = FLOOR / PY, 2 * FLOOR / PY
+    c1 = py1 * UNIT_HOUSE * EARLY_PREMIUM
+    s1 = {"설계비": py1 * DESIGN_PER_PY, "3층 하중 구조설계": 500,
+          "감리비": c1 * SUPERVISION, "지질조사·경계측량": 250,
+          "전기 시설부담금": KEPCO, "인입": 800, "주차·담장·배수": 1500,
+          "인허가·등기": 200}
+    c2 = py2 * UNIT_MULTI * ADD_PREMIUM
+    s2 = {"설계비": py2 * DESIGN_PER_PY, "기존부 구조 재확인": 300,
+          "감리비": c2 * SUPERVISION, "기존 지붕 철거·이음": TIE_IN,
+          "전기 시설부담금": KEPCO * 5, "인입·부담금 추가": 1000,
+          "주차장 정비": 500, "인허가·등기": 300}
+    option = 4 * TWO["option"]
+
+    def total(cons, soft, extra, months):
+        base = cons + sum(soft.values())
+        return (base + extra + cons * CONTINGENCY + base * 0.0296
+                + cons * DEBT_SHARE * BUILD_RATE * months / 12)
+
+    factor = (1 + ESCALATION) ** years
+    first = total(c1, s1, 0, 7)
+    second = total(c2, s2, option, 8) * factor
+    return dict(py1=py1, py2=py2, c1=c1, c2=c2 * factor, first=first,
+                second=second, total=first + second)
+
+
+def at_once():
+    """같은 최종 건물(3층, 임대 4가구)을 한 번에 짓는 경우."""
+    PLANS["P"] = dict(name="3층 일괄", floors=[FLOOR] * 3, rooms=0, twos=4,
+                      unit=UNIT_MULTI, months=9, tax=0.0296)
+    try:
+        return build("P")["total"]
+    finally:
+        del PLANS["P"]
+
+
 def eok(v):
     return f"{v / 10000:.2f}억"
 
@@ -158,6 +203,29 @@ def report():
         f"{rental(BASE, delta=d, vacancy=v)['extra_yield']:.1%}"
         for v in (0.05, 0.10, 0.20)] for d in (-5, 0, 5, 10)]
     doc.append(table(["월세 수준", "공실 5%", "공실 10%", "공실 20%"], rows))
+    doc.append("### 6. 단계 증축(1층 → 3층)")
+    ph = phased()
+    once = at_once()
+    doc.append(table(
+        ["항목", "금액"],
+        [["1단계 공사면적", f"{ph['py1']:.1f}평"],
+         ["1단계 공사비", eok(ph["c1"])],
+         ["**1단계 사업비**", f"**{eok(ph['first'])}**"],
+         ["2단계 공사면적", f"{ph['py2']:.1f}평"],
+         ["2단계 공사비(현재 가격)", eok(ph["c2"])],
+         ["**2단계 사업비(현재 가격)**", f"**{eok(ph['second'])}**"],
+         ["**단계 합계(현재 가격)**", f"**{eok(ph['total'])}**"],
+         ["같은 건물 일괄 신축", eok(once)],
+         ["단계 시공의 추가 비용", eok(ph["total"] - once)]]))
+    doc.append(table(
+        ["증축 시점", "2단계 사업비", "1·2단계 합계"],
+        [[("즉시" if y == 0 else f"{y}년 뒤"), eok(phased(y)["second"]),
+          eok(phased(y)["total"])] for y in (0, 3, 5)]))
+    month = 4 * 50
+    net = month * 12 * (1 - VACANCY) * (1 - OPEX)
+    doc.append(f"증축 후 월세는 4가구 × 50만원 = {month}만원, "
+               f"연 순수입은 {eok(net)}이며 2단계 사업비 대비 "
+               f"{net / (ph['second'] - 4 * TWO['deposit']):.1%}입니다.")
     return "\n\n".join(doc) + "\n"
 
 
