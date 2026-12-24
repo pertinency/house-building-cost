@@ -155,7 +155,7 @@ def report():
 
     doc.append("### 4. 토지 가격별 총사업비")
     rows = []
-    for p, label in [(300, "지방·외곽"), (600, "수도권 외곽 택지(기준)"),
+    for p, label in [(300, "지방·외곽"), (600, "수도권 외곽(기준)"),
                      (1200, "서울 접경"), (3000, "서울")]:
         a2, b2 = build(HOUSE, price=p), build(BUILDING, price=p)
         rows.append([f"평당 {man(p)}만원 ({label})", eok(a2["total"]),
